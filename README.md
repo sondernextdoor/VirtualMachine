@@ -2,7 +2,7 @@
 
 Turing-complete 64-bit virtual machine developed in C++ and C#
 
-![alt text](Media/vm_graphic.png)
+![alt text](Media/vm-graphic.png)
 ![alt text](Media/example.gif)
 
 # Structure & Design
