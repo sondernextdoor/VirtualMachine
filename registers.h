@@ -13,7 +13,7 @@ struct vm_registers
 	int64_t GRF{};
 	int64_t accumulator{};
 	int64_t RR{};
-	int64_t SP{}; 
+	int64_t SP{};
 	int64_t BP{};
 	int64_t IC{};
 	bool boolean_flag{};

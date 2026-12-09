@@ -36,9 +36,9 @@ uint64_t get_file_table_index( const char* name )
 
 bool extend( uint64_t size )
 {
-	if ( size + storage->in_use > storage->max_size ) 
-	{ 
-		return false; 
+	if ( size + storage->in_use > storage->max_size )
+	{
+		return false;
 	}
 
 	std::filesystem::resize_file( storage->path, storage->in_use + size );
@@ -149,7 +149,7 @@ bool read_metadata()
 		if ( file_data.at( i ) == '|' )
 		{
 			file _file{};
-				
+
 			for ( uint64_t k = ( j == 0 ? 0 : file_table.at( j - 1 ).start + file_table.at( j - 1 ).size ), x = 0; k < i; k++, x++ )
 			{
 				_file.name[x] = file_data.at( k );
@@ -190,7 +190,7 @@ bool write_metadata( file& _file, bool write_op = false )
 
 	std::string metadata{ _file.name };
 
-	metadata.push_back('|');
+	metadata.push_back( '|' );
 	metadata.append( std::to_string( _file.size ) );
 	metadata.push_back( '|' );
 
@@ -218,7 +218,7 @@ bool write_metadata( file& _file, bool write_op = false )
 
 			storage->storage_stream.seekg( _file.start - _file.metadata_size );
 			storage->storage_stream.write( metadata.c_str(), metadata.size() );
-		
+
 			_file.start += digit_increase;
 			_file.metadata_size += digit_increase;
 		}
@@ -235,7 +235,7 @@ bool write_metadata( file& _file, bool write_op = false )
 
 			storage->storage_stream.seekg( _file.start - _file.metadata_size );
 			storage->storage_stream.write( metadata.c_str(), metadata.size() );
-		
+
 			_file.start -= digit_decrease;
 			_file.metadata_size -= digit_decrease;
 		}
@@ -285,7 +285,7 @@ bool vm_filesystem::create_file( const char* name )
 
 	for ( uint64_t i = 0; i < file_table.size(); i++ )
 	{
-		if ( std::string( file_table.at( i ).name )._Equal( name ) == true ) 
+		if ( std::string( file_table.at( i ).name )._Equal( name ) == true )
 		{
 			storage->close_stream();
 			return false;
@@ -317,10 +317,10 @@ bool vm_filesystem::create_file( const char* name )
 bool vm_filesystem::write_file( const char* name, const char* buffer, uint64_t size, uint64_t offset )
 {
 	if ( name == nullptr || buffer == nullptr || size + offset + storage->in_use > storage->max_size )
-	{ 
-		return false; 
+	{
+		return false;
 	}
-	
+
 	if ( storage->open_stream() == false )
 	{
 		return false;
@@ -392,7 +392,7 @@ bool vm_filesystem::write_file( const char* name, const char* buffer, uint64_t s
 	if ( size > _file.size - offset )
 	{
 		if ( file_index != file_table.size() - 1 )
-		{	
+		{
 			if ( shift( _file.start + _file.size, size - ( _file.size - offset ) ) == false )
 			{
 				storage->close_stream();
@@ -412,7 +412,7 @@ bool vm_filesystem::write_file( const char* name, const char* buffer, uint64_t s
 		_file.size += size - ( _file.size - offset );
 		write_metadata( _file, true );
 	}
-	
+
 	storage->storage_stream.seekg( _file.start + offset, std::ios::beg );
 	storage->storage_stream.write( buffer, size );
 	storage->close_stream();
@@ -421,9 +421,9 @@ bool vm_filesystem::write_file( const char* name, const char* buffer, uint64_t s
 
 bool vm_filesystem::read_file( const char* name, char* buffer, uint64_t size, uint64_t offset )
 {
-	if ( name == nullptr || buffer == nullptr || size == 0 ) 
-	{ 
-		return false; 
+	if ( name == nullptr || buffer == nullptr || size == 0 )
+	{
+		return false;
 	}
 
 	if ( storage->open_stream() == false )
@@ -435,9 +435,9 @@ bool vm_filesystem::read_file( const char* name, char* buffer, uint64_t size, ui
 
 	if ( size + offset > _file.size )
 	{
-		if ( offset >= _file.size ) 
-		{ 
-			return false; 
+		if ( offset >= _file.size )
+		{
+			return false;
 		}
 
 		size = _file.size - offset;
@@ -452,9 +452,9 @@ bool vm_filesystem::read_file( const char* name, char* buffer, uint64_t size, ui
 
 bool vm_filesystem::delete_file( const char* name )
 {
-	if ( name == nullptr ) 
-	{ 
-		return false; 
+	if ( name == nullptr )
+	{
+		return false;
 	}
 
 	uint64_t file_index{ get_file_table_index( name ) };
@@ -491,9 +491,9 @@ bool vm_filesystem::delete_file( const char* name )
 
 bool vm_filesystem::clear_file( const char* name )
 {
-	if ( name == nullptr ) 
-	{ 
-		return false; 
+	if ( name == nullptr )
+	{
+		return false;
 	}
 
 	uint64_t file_index{ get_file_table_index( name ) };
@@ -538,9 +538,9 @@ bool vm_filesystem::clear_file( const char* name )
 
 uint64_t vm_filesystem::get_file_size( const char* name )
 {
-	if ( name == nullptr ) 
-	{ 
-		return false; 
+	if ( name == nullptr )
+	{
+		return false;
 	}
 
 	return get_file_table_entry( name ).size;

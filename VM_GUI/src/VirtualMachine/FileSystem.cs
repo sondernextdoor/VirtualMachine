@@ -1,17 +1,15 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Windows.Controls;
 using System.Runtime.InteropServices;
-using ExtensionMethods;
 
 namespace VirtualMachine
 {
-    	unsafe public class FileSystem
+	public class FileSystem
 	{
 		public const int maxPath = 260;
 
-		[StructLayout( LayoutKind.Sequential, CharSet = CharSet.Ansi )]
+		[StructLayout( LayoutKind.Sequential, CharSet = CharSet.Ansi, Pack = 8 )]
 		public struct File
 		{
 			[MarshalAs( UnmanagedType.ByValTStr, SizeConst = maxPath )]
@@ -21,94 +19,105 @@ namespace VirtualMachine
 			public ulong metadataSize;
 		}
 
-		[DllImport( "vm-lib.dll", CharSet = CharSet.Ansi, EntryPoint = "create_file" )] static extern bool CreateFileVM( IntPtr name );
-		[DllImport( "vm-lib.dll", CharSet = CharSet.Ansi, EntryPoint = "read_file" )] static extern bool ReadFileVM( IntPtr name, IntPtr buffer, ulong size, ulong offset );
-		[DllImport( "vm-lib.dll", CharSet = CharSet.Ansi, EntryPoint = "write_file" )] static extern bool WriteFileVM( IntPtr name, IntPtr buffer, ulong size, ulong offset );
-		[DllImport( "vm-lib.dll", CharSet = CharSet.Ansi, EntryPoint = "delete_file" )] static extern bool DeleteFileVM( IntPtr name );
-		[DllImport( "vm-lib.dll", CharSet = CharSet.Ansi, EntryPoint = "clear_file" )] static extern bool ClearFileVM( IntPtr name );
-		[DllImport( "vm-lib.dll", CharSet = CharSet.Ansi, EntryPoint = "get_file_array" )] static extern IntPtr GetFileArrayVM( ulong* outTableSize );
-		[DllImport( "vm-lib.dll", CharSet = CharSet.Ansi, EntryPoint = "free_file_array" )] static extern void FreeFileArrayVM();
+		[DllImport( "vm-lib.dll", EntryPoint = "create_file", CallingConvention = CallingConvention.StdCall )]
+		[return: MarshalAs( UnmanagedType.I1 )] static extern bool CreateFileVM( IntPtr name );
+		[DllImport( "vm-lib.dll", EntryPoint = "read_file", CallingConvention = CallingConvention.StdCall )]
+		[return: MarshalAs( UnmanagedType.I1 )] static extern bool ReadFileVM( IntPtr name, IntPtr buffer, ulong size, ulong offset );
+		[DllImport( "vm-lib.dll", EntryPoint = "write_file", CallingConvention = CallingConvention.StdCall )]
+		[return: MarshalAs( UnmanagedType.I1 )] static extern bool WriteFileVM( IntPtr name, IntPtr buffer, ulong size, ulong offset );
+		[DllImport( "vm-lib.dll", EntryPoint = "delete_file", CallingConvention = CallingConvention.StdCall )]
+		[return: MarshalAs( UnmanagedType.I1 )] static extern bool DeleteFileVM( IntPtr name );
+		[DllImport( "vm-lib.dll", EntryPoint = "clear_file", CallingConvention = CallingConvention.StdCall )]
+		[return: MarshalAs( UnmanagedType.I1 )] static extern bool ClearFileVM( IntPtr name );
+		[DllImport( "vm-lib.dll", EntryPoint = "get_file_array", CallingConvention = CallingConvention.StdCall )] static extern IntPtr GetFileArrayVM( out ulong size );
+		[DllImport( "vm-lib.dll", EntryPoint = "free_file_array", CallingConvention = CallingConvention.StdCall )] static extern void FreeFileArrayVM();
 
-		static public string createFileText = string.Empty;
-		static public string writeFileText = string.Empty;
 		static public ListBox fileList = new();
 		static public List<File> fileTable = new();
 
 		static public bool TryGetFileTableEntry( string fileName, out File fileTableEntry )
 		{
-			File fileEntry = new();
-			bool found = false;
-
-			fileTable.ForEach( delegate ( File file ) 
-			{ 
-				if ( file.name.Equals( fileName ) == true ) 
-				{
-					fileEntry = file;
-					found = true; 
-				} 
-			});
-
-			fileTableEntry = fileEntry;
-			return found;
+			foreach ( File file in fileTable )
+				if ( file.name == fileName ) { fileTableEntry = file; return true; }
+			fileTableEntry = default;
+			return false;
 		}
 
-		static public bool CreateFile( string name )
+		// Count actual ANSI bytes, not UTF-16 characters.
+		static private int ByteLength( IntPtr text )
 		{
-			return CreateFileVM( Marshal.StringToHGlobalAnsi( name ) );
+			int length = 0;
+			while ( Marshal.ReadByte( text, length ) != 0 ) length = checked( length + 1 );
+			return length;
 		}
 
-		static public bool WriteFile( string name, string buffer, ulong size, ulong offset = 0 )
+		static private bool WithName( string name, Func<IntPtr, bool> operation )
 		{
-			if ( buffer.Last().Equals( '\r' ) == true )
+			if ( string.IsNullOrWhiteSpace( name ) || name.Contains( '\0' ) || name.Contains( '|' ) ) return false;
+			IntPtr ptr = Marshal.StringToHGlobalAnsi( name );
+			try { return ByteLength( ptr ) < maxPath && operation( ptr ); }
+			finally { Marshal.FreeHGlobal( ptr ); }
+		}
+
+		static public bool CreateFile( string name ) => WithName( name, CreateFileVM );
+		static public bool DeleteFile( string name ) => WithName( name, DeleteFileVM );
+		static public bool ClearFile( string name ) => WithName( name, ClearFileVM );
+
+		static public bool WriteFile( string name, string buffer, ulong offset = 0 )
+		{
+			if ( buffer == null || buffer.Contains( '\0' ) ) return false;
+			if ( buffer.EndsWith( '\r' ) ) buffer = buffer[..^1];
+			return WithName( name, fileName =>
 			{
-				buffer = buffer.Remove( buffer.LastIndexOf( '\r' ) );
-				size -= 1;
-			}
-
-			return WriteFileVM( name.ToPointer(), buffer.ToPointer(), size, offset );
-		}
-
-		static public bool DeleteFile( string name )
-		{
-			return DeleteFileVM( name.ToPointer() );
-		}
-
-		static public bool ClearFile( string name )
-		{
-			return ClearFileVM( name.ToPointer() );
+				IntPtr data = Marshal.StringToHGlobalAnsi( buffer );
+				try { return WriteFileVM( fileName, data, ( ulong )ByteLength( data ), offset ); }
+				finally { Marshal.FreeHGlobal( data ); }
+			});
 		}
 
 		static public string ReadFile( string name, ulong size, ulong offset = 0 )
 		{
-			IntPtr buffer = Marshal.AllocHGlobal( ( int )size );
-			ReadFileVM( name.ToPointer(), buffer, size, offset );
-			string fileData = Marshal.PtrToStringAnsi( buffer, ( int )size );
-			Marshal.FreeHGlobal( buffer );
-
-			return fileData;
+			if ( size > int.MaxValue ) throw new ArgumentOutOfRangeException( nameof( size ) );
+			int length = ( int )size;
+			string result = string.Empty;
+			bool success = WithName( name, fileName =>
+			{
+				IntPtr buffer = Marshal.AllocHGlobal( Math.Max( 1, length ) );
+				try
+				{
+					if ( !ReadFileVM( fileName, buffer, size, offset ) ) return false;
+					if ( length != 0 ) result = Marshal.PtrToStringAnsi( buffer, length );
+					return true;
+				}
+				finally { Marshal.FreeHGlobal( buffer ); }
+			});
+			if ( !success ) throw new InvalidOperationException( "Unable to read file: " + name );
+			return result;
 		}
 
 		static public List<File> UpdateFileTable()
 		{
-			ulong size = 0;
-			IntPtr fileArray = GetFileArrayVM( &size );
-
-			for ( int i = 0; ( ulong )i < size; i++ )
+			List<File> snapshot = new();
+			IntPtr fileArray = GetFileArrayVM( out ulong size );
+			try
 			{
-				File file = Marshal.PtrToStructure<File>( *( IntPtr* )( fileArray + ( sizeof( void* ) * i ) ) );
-
-				if ( TryGetFileTableEntry( file.name, out _ ) == false )
+				if ( size > ( ulong )( int.MaxValue / IntPtr.Size ) || ( size != 0 && fileArray == IntPtr.Zero ) )
+					throw new InvalidOperationException( "Invalid native file table." );
+				for ( int i = 0; ( ulong )i < size; i++ )
 				{
-					fileTable.Add( file );
-					fileList.Items.Add( file.name );
-				}
-				else
-				{
-					fileTable.ReplaceAt( i, file );
+					IntPtr entry = Marshal.ReadIntPtr( fileArray, i * IntPtr.Size );
+					if ( entry == IntPtr.Zero ) throw new InvalidOperationException( "Invalid native file entry." );
+					snapshot.Add( Marshal.PtrToStructure<File>( entry ) );
 				}
 			}
+			finally { FreeFileArrayVM(); }
 
-			FreeFileArrayVM();
+			object selected = fileList.SelectedItem;
+			fileTable.Clear();
+			fileTable.AddRange( snapshot );
+			fileList.Items.Clear();
+			foreach ( File file in fileTable ) fileList.Items.Add( file.name );
+			if ( selected != null && fileList.Items.Contains( selected ) ) fileList.SelectedItem = selected;
 			return fileTable;
 		}
 	}

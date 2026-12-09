@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  managed:
+    name: Managed build and compiler tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build VMCompiler
+        run: dotnet build VMCompiler\VMCompiler.sln -c Release
+
+      # Without a native build the execution checks are skipped, so this job still
+      # validates every compilation-validity rule.
+      - name: Run compiler tests
+        run: dotnet run --project VMCompiler\tests\VMCompiler.Tests\VMCompiler.Tests.csproj -c Release --no-build
+
+  native:
+    name: Native VM and end-to-end tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - uses: microsoft/setup-msbuild@v2
+
+      # The project targets toolset v145; the hosted runner ships v143 (VS 2022),
+      # so the toolset is pinned for CI. Only the x64 library configuration is built:
+      # the Win32 configuration is an application without an entry point.
+      - name: Build native VM (x64)
+        run: >
+          msbuild VirtualMachine.vcxproj
+          /p:Configuration=Release
+          /p:Platform=x64
+          /p:PlatformToolset=v143
+
+      - name: Stage the native VM where the tests look for it
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem -Path . -Recurse -Filter vm-lib.dll -File |
+                 Where-Object { $_.FullName -notmatch 'VM_GUI' } |
+                 Sort-Object LastWriteTime -Descending |
+                 Select-Object -First 1
+          if ( -not $dll ) { throw 'the native build produced no vm-lib.dll' }
+          $dest = Join-Path (Get-Location) 'x64\Release\vm-lib.dll'
+          if ( [System.IO.Path]::GetFullPath( $dll.FullName ) -ne [System.IO.Path]::GetFullPath( $dest ) ) {
+            New-Item -ItemType Directory -Force -Path (Split-Path $dest) | Out-Null
+            Copy-Item $dll.FullName $dest -Force
+          }
+          "staged {0} ({1} bytes)" -f $dest, (Get-Item $dest).Length
+
+      - name: Build VMCompiler
+        run: dotnet build VMCompiler\VMCompiler.sln -c Release
+
+      # Runs the full suite, including the execution-correctness checks and the
+      # native export check, against the DLL that was just built.
+      - name: Run end-to-end tests
+        run: dotnet run --project VMCompiler\tests\VMCompiler.Tests\VMCompiler.Tests.csproj -c Release --no-build
+
+      - name: Verify the GUI ships the DLL it was built against
+        shell: pwsh
+        run: |
+          dotnet build 'VM_GUI\Virtual Machine - CSharp.sln' -c Release
+          $shipped = 'VM_GUI\bin\Release\net5.0-windows\vm-lib.dll'
+          if ( -not (Test-Path $shipped) ) { throw "the GUI output is missing $shipped" }
+          $expected = (Get-FileHash x64\Release\vm-lib.dll).Hash
+          $actual = (Get-FileHash $shipped).Hash
+          if ( $expected -ne $actual ) { throw 'the GUI is shipping a different vm-lib.dll than the one that was built' }
+          "GUI ships the current vm-lib.dll ({0})" -f $actual

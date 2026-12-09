@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
@@ -40,10 +40,6 @@ namespace ExtensionMethods
 
 	public static class StringExtensions
 	{
-		public static IntPtr ToPointer( this string str )
-        	{
-			return Marshal.StringToHGlobalAnsi( str );
-		}
 
 		public static string RemoveIf( this string str, params char[] characters )
         	{
@@ -153,7 +149,6 @@ namespace VirtualMachine
 	{
 
 		private string asmTextBoxContents = string.Empty;
-		private readonly long[] instructions = Array.Empty<long>();
 		private string selectedFile = string.Empty;
 		private CPU.Registers registers = new();
 		private bool hexDisplay = false;
@@ -199,7 +194,8 @@ namespace VirtualMachine
 
 			AllocConsole();
 			FileSystem.fileList = fileListBox;
-			FileSystem.UpdateFileTable();
+			try { FileSystem.UpdateFileTable(); }
+			catch ( Exception ex ) { MessageBox.Show( ex.Message, "Filesystem error" ); }
 			Assembler.Initialize();
 
 			fileMenu.DataContext = new FileMenuDisplay() 
@@ -224,28 +220,12 @@ namespace VirtualMachine
 			registerList.Items[11] = "Boolean Flag: " + registers.booleanFlag.ToString();
 		}
 
-		unsafe public void UpdateStackList()
-        	{
-			ulong size = 0;
-			long* stack = CPU.GetStack( &size );
-
+		public void UpdateStackList()
+		{
+			long[] stack = CPU.GetStack();
 			stackList.Items.Clear();
-
-			if ( size == 0 )
-            		{
-				return;
-            		}
-
-			for ( int i = ( int )size - 1;; i-- )
-			{
-				stackList.Items.Add( stack[i] );
-				
-				if ( i == 0 )
-                		{
-					break;
-                		}
-			}
-        	}
+			for ( int i = stack.Length - 1; i >= 0; --i ) stackList.Items.Add( stack[i] );
+		}
 
 		private void OnRegisterRightClick( object sender, RoutedEventArgs e )
         	{
@@ -280,85 +260,71 @@ namespace VirtualMachine
 		}
 
         	private void OnAssemblerExecute( object sender, RoutedEventArgs e )
-        	{
-			registers = Assembler.Assemble( asmTextBoxContents );
-			UpdateRegisterList();
-			UpdateStackList();
-        	}
+		{
+			try
+			{
+				registers = Assembler.Assemble( asmTextBoxContents );
+				UpdateRegisterList();
+				UpdateStackList();
+			}
+			catch ( Exception ex )
+			{
+				registers = default;
+				UpdateRegisterList();
+				stackList.Items.Clear();
+				MessageBox.Show( ex.Message, "VM error" );
+			}
+		}
+
+		protected override void OnClosed( EventArgs e )
+		{
+			try { Assembler.Reset(); }
+			finally { base.OnClosed( e ); }
+		}
 
 		private void OnFileCreate( object sender, RoutedEventArgs e )
 		{
 			CreateFileWindow createFileWindow = new();
 			createFileWindow.ResizeMode = ResizeMode.CanMinimize;
 			createFileWindow.ShowDialog();
-
-			if ( FileSystem.fileTable.Count != 0 )
-            		{
-				fileMenu.DataContext = true;
-            		}
+			fileMenu.DataContext = new FileMenuDisplay { Display = FileSystem.fileTable.Count != 0 };
 		}
 
-		unsafe private void OnFileWrite( object sender, RoutedEventArgs e )
+		private void OnFileWrite( object sender, RoutedEventArgs e )
 		{
-			if ( fileListBox.SelectedItem != null )
-            		{
-				if ( FileSystem.TryGetFileTableEntry( fileListBox.SelectedItem.ToString(), out FileSystem.File file ) == true )
-                		{
-					string text = new TextRange( writeFileText.Document.ContentStart, writeFileText.Document.ContentEnd ).Text;
-					text = text.RemoveIf( '\a', '\b', '\n', '\f', '\t', '\v', '\0' );
-
-					if ( text.Length < ( int )file.size )
-                    			{
-						if ( FileSystem.ClearFile( file.name ) == false )
-                        			{
-							return;
-                        			}
-                    			}
-
-					FileSystem.WriteFile( fileListBox.SelectedItem.ToString(), text, ( ulong )text.Length );
-					FileSystem.UpdateFileTable();
-				}
-            		}		
+			if ( fileListBox.SelectedItem is not string name ) return;
+			try
+			{
+				string text = new TextRange( writeFileText.Document.ContentStart, writeFileText.Document.ContentEnd ).Text;
+				text = text.RemoveIf( '\a', '\b', '\n', '\f', '\t', '\v', '\0' );
+				if ( !FileSystem.WriteFile( name, text ) )
+					throw new InvalidOperationException( "Unable to write file: " + name );
+				FileSystem.UpdateFileTable();
+			}
+			catch ( Exception ex ) { MessageBox.Show( ex.Message, "Filesystem error" ); }
 		}
 
-        	private void OnFileSelect( object sender, RoutedEventArgs e )
-        	{
-			if ( ( sender as ListBox ).SelectedItem == null )
-            		{
-				return;
-           	 	}
-
-			selectedFile = ( sender as ListBox ).SelectedItem.ToString();
+		private void OnFileSelect( object sender, RoutedEventArgs e )
+		{
+			if ( fileListBox == null || writeFileText == null ) return;
+			selectedFile = fileListBox.SelectedItem as string ?? string.Empty;
 			writeFileText.Document.Blocks.Clear();
-
-			if ( FileSystem.TryGetFileTableEntry( selectedFile, out FileSystem.File file ) == true )
-			{
-				if ( file.size == 0 )
-				{
-					return;
-				}
-
-				string fileContent = FileSystem.ReadFile( file.name, file.size );
-				writeFileText.AppendText( fileContent );
-			}
+			if ( !FileSystem.TryGetFileTableEntry( selectedFile, out FileSystem.File file ) ) return;
+			try { writeFileText.AppendText( FileSystem.ReadFile( file.name, file.size ) ); }
+			catch ( Exception ex ) { MessageBox.Show( ex.Message, "Filesystem error" ); }
 		}
 
-        	unsafe private void OnFileDelete( object sender, RoutedEventArgs e )
-        	{
-			if ( FileSystem.TryGetFileTableEntry( fileListBox.SelectedItem.ToString(), out FileSystem.File file ) == true )
+		private void OnFileDelete( object sender, RoutedEventArgs e )
+		{
+			if ( fileListBox.SelectedItem is not string name ) return;
+			try
 			{
-				if ( FileSystem.DeleteFile( file.name ) == true )
-                		{
-					FileSystem.UpdateFileTable();
-					fileListBox.Items.Remove( fileListBox.SelectedItem );
-					writeFileText.Document.Blocks.Clear();
-
-					if ( FileSystem.fileTable.Count == 0 )
-                    			{
-						fileMenu.DataContext = true;
-					}
-				}
+				if ( !FileSystem.DeleteFile( name ) )
+					throw new InvalidOperationException( "Unable to delete file: " + name );
+				FileSystem.UpdateFileTable();
+				fileMenu.DataContext = new FileMenuDisplay { Display = FileSystem.fileTable.Count != 0 };
 			}
-        	}
-    	}
+			catch ( Exception ex ) { MessageBox.Show( ex.Message, "Filesystem error" ); }
+		}
+    }
 }

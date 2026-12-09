@@ -1,0 +1,6 @@
+//* Explicit alloc currently accepts a positive literal byte count.
+qword buffer = alloc(32);
+if (buffer != 0) {
+    println("allocated temporary block");
+    free(buffer);
+}

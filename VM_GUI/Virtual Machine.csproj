@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
+<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -42,5 +42,25 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
+
+  <!--
+    The GUI loads the native VM through P/Invoke, so the copy in the output directory
+    must always be the one that was built from the current native sources. Prefer the
+    matching configuration and fall back to the canonical Release build.
+  -->
+  <PropertyGroup>
+    <NativeVmDll Condition="Exists('..\x64\$(Configuration)\vm-lib.dll')">..\x64\$(Configuration)\vm-lib.dll</NativeVmDll>
+    <NativeVmDll Condition="'$(NativeVmDll)' == '' And Exists('..\x64\Release\vm-lib.dll')">..\x64\Release\vm-lib.dll</NativeVmDll>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(NativeVmDll)' != ''">
+    <Content Include="$(NativeVmDll)" Link="vm-lib.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <Target Name="WarnWhenNativeVmIsMissing" BeforeTargets="Build" Condition="'$(NativeVmDll)' == ''">
+    <Warning Text="vm-lib.dll was not found under ..\x64\$(Configuration) or ..\x64\Release. Build the native VirtualMachine project (Release|x64) so the GUI can load it." />
+  </Target>
 
 </Project>

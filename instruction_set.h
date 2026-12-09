@@ -46,15 +46,19 @@ enum mnemonic
 	TJMP = -0x7E5156,
 	FJMP = -0x7E5157,
 
-    	GETC = -0x7E5160,
-    	STROUT = -0x7E5161,
-    	NUMOUT = -0x7E5162,
+	GETC = -0x7E5160,
+	STROUT = -0x7E5161,
+	NUMOUT = -0x7E5162,
 	HEXOUT = -0x7E5163,
 
 	DEREF = -0x7E5164,
 	ENTRY = -0x7E5165,
 	NOREG = -0x7E5166,
-	STALL = -0x7E5167
+	STALL = -0x7E5167,
+
+	ALLOC = -0x7E5170,
+	DEALLOC = -0x7E5171,
+	ACCM = -0x7E5172
 };
 
 static std::vector<int64_t> instruction_set
@@ -102,13 +106,17 @@ static std::vector<int64_t> instruction_set
 	-0x7E5156,
 	-0x7E5157,
 
-    	-0x7E5160,
-    	-0x7E5161,
-    	-0x7E5162,
+	-0x7E5160,
+	-0x7E5161,
+	-0x7E5162,
 	-0x7E5163,
 
 	-0x7E5164,
 	-0x7E5165,
 	-0x7E5166,
-	-0x7E5167
+	-0x7E5167,
+
+	-0x7E5170,
+	-0x7E5171,
+	-0x7E5172
 };
