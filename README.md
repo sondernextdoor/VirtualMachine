@@ -5,33 +5,6 @@ Turing-complete 64-bit virtual machine developed in C++ and C#
 ![alt text](Media/vm_graphic.png)
 ![alt text](Media/example.gif)
 
-## Quick start: compile and run VMC
-
-[VMCompiler](VMCompiler/README.md) turns `.vmc` source into assembly for this VM. The CLI can also run the generated program against the native Windows x64 DLL. The sample below prints `Hello, world!`.
-
-From the repository root, build the compiler with the .NET 8 SDK. The compiler currently targets `net8.0`, and the optional WPF GUI targets `net5.0-windows`. Microsoft ended support for .NET 8 on November 10, 2026, and for .NET 5 on May 10, 2022. See the [.NET support policy](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core).
-
-```powershell
-dotnet build .\VMCompiler\VMCompiler.sln -c Release
-if ($LASTEXITCODE -ne 0) { throw "Compiler build failed (exit $LASTEXITCODE)." }
-dotnet run --project .\VMCompiler\src\VMCompiler.Cli -c Release --no-build -- .\VMCompiler\samples\hello.vmc -o "$env:TEMP\vm-hello.asm"
-```
-
-To run it, open a Visual Studio Developer PowerShell with the C++ desktop build tools installed. Build the DLL, then pass its path to the CLI:
-
-```powershell
-$outDir = Join-Path $env:TEMP ('vm-native-' + [guid]::NewGuid().ToString('N'))
-msbuild .\VirtualMachine.vcxproj /p:Configuration=Release /p:Platform=x64 "/p:OutDir=$outDir"
-if ($LASTEXITCODE -ne 0) { throw "Native VM build failed (exit $LASTEXITCODE)." }
-$dll = Join-Path $outDir 'vm-lib.dll'
-if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { throw "Build did not produce $dll." }
-dotnet run --project .\VMCompiler\src\VMCompiler.Cli -c Release --no-build -- .\VMCompiler\samples\hello.vmc -o "$env:TEMP\vm-hello.asm" --run --dll $dll
-```
-
-The native project defaults to the `v145` toolset. If using the `v143` toolset, add `/p:PlatformToolset=v143` to the MSBuild command, as the repository's CI does. If you already have a DLL from an earlier build, use the DLL from this revision so the compiler and VM agree on the instruction set and checked execution export. Run only trusted programs: checked execution validates instruction bounds but does not isolate host memory. Run the sample from a writable directory; VM initialization can create `storage.vm` there.
-
-See [more VMC examples](VMCompiler/samples/) and the [Windows CI workflow](.github/workflows/ci.yml) for the compiler tests, native execution tests, and GUI DLL packaging check.
-
 # Structure & Design
 
 The GUI and assembler are implemented in C# (WPF). The VM is meant to be built as a .dll and loaded into the GUI/client program; from there, necessary functionality is exposed to the GUI.
@@ -289,10 +262,37 @@ In total, there are 11 registers and one boolean flag.
     dealloc
     
       Deallocates/frees virtual memory that was previously allocated via ALLOC.
-      Operand one must be one of the following: a register containing the address to the beginning of the previously allocated memory, a literal specifying the address to the beginning of the previously allocated memory, or a DEREF opcode; if a DEREF opcode is provided, a second operand specifying a register that contains a memory address holding the address to          the beginning of the previously allocated memory is required.  
+      Operand one must be one of the following: a register containing the address to the beginning of the previously allocated memory, a literal specifying the address to the beginning of the previously allocated memory, or a DEREF opcode; if a DEREF opcode is provided, a second operand specifying a register that contains a memory address holding the address to the beginning of the previously allocated memory is required.  
     
     accm
     
       Instructs the CPU to copy the value contained in the accumulator register (ACC) to the specified destination.
- 	    Operand one must either specify the register to copy the data to, or it must be a DEREF opcode; if a DEREF opcode is provided, a second operand specifyinh the register that holds the destination address must be provided.
-      ACCM can only be provided at the end of a supported mathematical operation (ADD, SUB, MUL, DIV, MOD, AND, OR, XOR, NOT, LEFT_SHIFT, and RIGHT_SHIFT). For example, ADD GRA, GRB will add GRB and GRA, then store the sum in the accumulator/acc; ADD GRA, GRB, ACCM GRC will add GRB and GRA, store the sum in the accumulator/acc, then copy the sum to the specified         destination, which is the GRC register in this example.
+ 	  Operand one must either specify the register to copy the data to, or it must be a DEREF opcode; if a DEREF opcode is provided, a second operand specifyinh the register that holds the destination address must be provided.
+      ACCM can only be provided at the end of a supported mathematical operation (ADD, SUB, MUL, DIV, MOD, AND, OR, XOR, NOT, LEFT_SHIFT, and RIGHT_SHIFT). For example, ADD GRA, GRB will add GRB and GRA, then store the sum in the accumulator/acc; ADD GRA, GRB, ACCM GRC will add GRB and GRA, store the sum in the accumulator/acc, then copy the sum to the specified destination, which is the GRC register in this example.
+
+## Quick start: compile and run VMC
+
+[VMCompiler](VMCompiler/README.md) turns `.vmc` source into assembly for this VM. The CLI can also run the generated program against the native Windows x64 DLL. The sample below prints `Hello, world!`.
+
+From the repository root, build the compiler with the .NET 8 SDK. The compiler currently targets `net8.0`, and the optional WPF GUI targets `net5.0-windows`. Microsoft ended support for .NET 8 on November 10, 2026, and for .NET 5 on May 10, 2022. See the [.NET support policy](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core).
+
+```powershell
+dotnet build .\VMCompiler\VMCompiler.sln -c Release
+if ($LASTEXITCODE -ne 0) { throw "Compiler build failed (exit $LASTEXITCODE)." }
+dotnet run --project .\VMCompiler\src\VMCompiler.Cli -c Release --no-build -- .\VMCompiler\samples\hello.vmc -o "$env:TEMP\vm-hello.asm"
+```
+
+To run it, open a Visual Studio Developer PowerShell with the C++ desktop build tools installed. Build the DLL, then pass its path to the CLI:
+
+```powershell
+$outDir = Join-Path $env:TEMP ('vm-native-' + [guid]::NewGuid().ToString('N'))
+msbuild .\VirtualMachine.vcxproj /p:Configuration=Release /p:Platform=x64 "/p:OutDir=$outDir"
+if ($LASTEXITCODE -ne 0) { throw "Native VM build failed (exit $LASTEXITCODE)." }
+$dll = Join-Path $outDir 'vm-lib.dll'
+if (-not (Test-Path -LiteralPath $dll -PathType Leaf)) { throw "Build did not produce $dll." }
+dotnet run --project .\VMCompiler\src\VMCompiler.Cli -c Release --no-build -- .\VMCompiler\samples\hello.vmc -o "$env:TEMP\vm-hello.asm" --run --dll $dll
+```
+
+The native project defaults to the `v145` toolset. If using the `v143` toolset, add `/p:PlatformToolset=v143` to the MSBuild command, as the repository's CI does. If you already have a DLL from an earlier build, use the DLL from this revision so the compiler and VM agree on the instruction set and checked execution export. Run only trusted programs: checked execution validates instruction bounds but does not isolate host memory. Run the sample from a writable directory; VM initialization can create `storage.vm` there.
+
+See [more VMC examples](VMCompiler/samples/) and the [Windows CI workflow](.github/workflows/ci.yml) for the compiler tests, native execution tests, and GUI DLL packaging check.
