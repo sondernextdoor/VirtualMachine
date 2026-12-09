@@ -25,6 +25,8 @@ As mentioned previously, the virtual CPU contains a member variable of type vm_r
 A virtual file system is implemented separate from the virtual_machine class. It contains the logic necessary to create, read, write and delete files within the native file (i.e. the VM storage device). Each file is stored as a `name|size|` header followed immediately by its data. The header stores the file name and the size in bytes; the file system derives the data’s start offset from the position after the second `|`. The logic for the virtual file system is located within its own namespace, vm_filesystem. The virtual machine exposes file system functionality via .dll exports.
 (file_system.h/file_system.cpp)
 
+Right-clicking on the "REGISTERS" column in the GUI will switch the numerical output from decimal and hexadecimal (and vice-versa).
+
 # Registers & Flags
 
 In total, there are 11 registers and one boolean flag. 
