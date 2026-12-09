@@ -1,0 +1,3 @@
+//* Original VMC syntax remains valid.
+print("Hello, world!");
+println();

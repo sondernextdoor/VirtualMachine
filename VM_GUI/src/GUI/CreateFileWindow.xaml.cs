@@ -1,4 +1,5 @@
-﻿using System.Windows;
+using System;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 
@@ -7,6 +8,7 @@ namespace VirtualMachine
 {
     public partial class CreateFileWindow : Window
     {
+        private string createFileText = string.Empty;
         public CreateFileWindow()
         {
             InitializeComponent();
@@ -18,24 +20,21 @@ namespace VirtualMachine
 
         private void OnTextChanged( object sender, TextChangedEventArgs e )
         {
-            FileSystem.createFileText = ( sender as TextBox ).Text;
+            createFileText = ( sender as TextBox ).Text;
         }
 
-        unsafe private void OnCreate( object sender, RoutedEventArgs e )
+        private void OnCreate( object sender, RoutedEventArgs e )
         {
-            if ( string.IsNullOrWhiteSpace( FileSystem.createFileText ) == true )
+            string name = createFileText.TrimStart();
+            if ( string.IsNullOrWhiteSpace( name ) ) return;
+            try
             {
-                return;
+                if ( !FileSystem.CreateFile( name ) )
+                    throw new InvalidOperationException( "Unable to create file: " + name );
+                FileSystem.UpdateFileTable();
+                Close();
             }
-
-            while ( FileSystem.createFileText.StartsWith( ' ' ) )
-            {
-                FileSystem.createFileText = FileSystem.createFileText.Remove( 0, 1 );
-            }
-
-            FileSystem.CreateFile( FileSystem.createFileText );
-            FileSystem.UpdateFileTable();
-            this.Close();
+            catch ( Exception ex ) { MessageBox.Show( ex.Message, "Filesystem error" ); }
         }
     }
 }

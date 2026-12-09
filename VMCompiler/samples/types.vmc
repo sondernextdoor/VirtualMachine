@@ -1,0 +1,7 @@
+byte small = 255;
+small++;
+println(small); //* expected 0 under byte wraparound
+
+determine inferred = 5;
+bool passed = (inferred * 3 == 15) && !(inferred < 0);
+if (passed) println("typed expressions work");

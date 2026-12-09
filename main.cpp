@@ -1,4 +1,9 @@
 #include "file_system.h"
+#include <cstddef>
+#include <cstring>
+
+static_assert( sizeof( vm_registers ) == 96 && offsetof( vm_registers, boolean_flag ) == 88 );
+static_assert( sizeof( vm_filesystem::file ) == 288 && offsetof( vm_filesystem::file, start ) == 264 );
 
 bool __stdcall DllMain( void* module_handle, uint32_t reason, void* reserved )
 {
@@ -8,114 +13,126 @@ bool __stdcall DllMain( void* module_handle, uint32_t reason, void* reserved )
 extern "C"
 {
     static virtual_machine vm{ virtual_machine() };
+    static std::vector<vm_filesystem::file> file_snapshot{};
     static std::vector<vm_filesystem::file*> file_array{};
 
     __declspec( dllexport ) void __stdcall initialize_vm()
     {
-        freopen( "conin$","r", stdin );
-        freopen( "conout$","w", stdout );
-        freopen( "conout$","w", stderr );
+        _iobuf* stream = nullptr;
+        freopen_s( &stream, "CONIN$", "r", stdin );
+        freopen_s( &stream, "CONOUT$", "w", stdout );
+        freopen_s( &stream, "CONOUT$", "w", stderr );
     }
 
-    __declspec( dllexport ) vm_registers __stdcall execute( int64_t* instructions )
+
+    __declspec( dllexport ) void __stdcall reset_cpu()
     {
-        return vm._cpu.execute( instructions );
+        vm._cpu.registers.clear();
+        vm._cpu.stack.clear();
+        virtual_machine::_ram.clear();
+    }
+
+    __declspec( dllexport ) bool __stdcall execute_checked( int64_t* instructions, uint64_t count, vm_registers* result )
+    {
+        if ( result == nullptr ) return false;
+        *result = {};
+        reset_cpu();
+        if ( instructions == nullptr || count == 0 || count > INT64_MAX ) return false;
+        try
+        {
+            *result = vm._cpu.execute( instructions, false, 0, count );
+            return true;
+        }
+        catch ( ... )
+        {
+            reset_cpu();
+            return false;
+        }
     }
 
     __declspec( dllexport ) int64_t* __stdcall get_stack( uint64_t* out_size )
     {
-        if ( out_size != nullptr )
-        {
-            *out_size = vm._cpu.stack.size();
-        }
-
+        if ( out_size != nullptr ) *out_size = vm._cpu.stack.size();
         return vm._cpu.stack.data();
     }
+}
 
+// Prevent C++ exceptions from crossing the P/Invoke boundary; always close the stream.
+template<class F> static bool file_operation( F operation )
+{
+    try
+    {
+        bool success = operation();
+        vm._storage.close_stream();
+        return success;
+    }
+    catch ( ... )
+    {
+        vm._storage.close_stream();
+        return false;
+    }
+}
+
+static bool valid_name( const char* name )
+{
+    return name && *name && std::strlen( name ) < vm_filesystem::max_path && !std::strchr( name, '|' );
+}
+
+extern "C"
+{
     __declspec( dllexport ) bool __stdcall create_file( const char* name )
     {
-        return vm_filesystem::create_file( name );
+        return valid_name( name ) && file_operation( [&] { return vm_filesystem::create_file( name ); } );
     }
-    
+
     __declspec( dllexport ) bool __stdcall write_file( const char* name, const char* buffer, uint64_t size, uint64_t offset )
     {
-        if ( buffer == nullptr )
-        {
-            return false;
-        }
-
-        std::string string_buffer{};
-        string_buffer.resize( size );
-
-        for ( uint64_t i = 0; i < size; i++ )
-        {
-            string_buffer[i] = buffer[i];
-        }
-
-        return vm_filesystem::write_file( name, string_buffer.c_str(), size, offset );
+        return valid_name( name ) && buffer && file_operation( [&] { return vm_filesystem::write_file( name, buffer, size, offset ); } );
     }
 
     __declspec( dllexport ) bool __stdcall read_file( const char* name, char* buffer, uint64_t size, uint64_t offset )
     {
-        std::string string_buffer{};
-        string_buffer.resize( size );
-        
-        vm_filesystem::read_file( name, string_buffer.data(), size, offset );
-
-        for ( uint64_t i = 0; i < size; i++ )
-        {
-            buffer[i] = string_buffer[i];
-        }
-
-        return true;
+        return valid_name( name ) && buffer && file_operation( [&] { return vm_filesystem::read_file( name, buffer, size, offset ); } );
     }
 
     __declspec( dllexport ) bool __stdcall delete_file( const char* name )
     {
-        return vm_filesystem::delete_file( name );
+        return valid_name( name ) && file_operation( [&] { return vm_filesystem::delete_file( name ); } );
     }
 
     __declspec( dllexport ) bool __stdcall clear_file( const char* name )
     {
-        return vm_filesystem::clear_file( name );
+        return valid_name( name ) && file_operation( [&] { return vm_filesystem::clear_file( name ); } );
     }
 
     __declspec( dllexport ) uint64_t __stdcall get_file_size( const char* name )
     {
-        return vm_filesystem::get_file_size( name );
+        return valid_name( name ) ? vm_filesystem::get_file_size( name ) : 0;
     }
 
     __declspec( dllexport ) void __stdcall free_file_array()
     {
-        if ( file_array.empty() == false )
-        {
-            for ( vm_filesystem::file* _file : file_array )
-            {
-                free( _file );
-            }
-
-            file_array.clear();
-        }
+        file_array.clear();
+        file_snapshot.clear();
     }
 
     __declspec( dllexport ) void* __stdcall get_file_array( uint64_t* out_table_size )
     {
+        if ( out_table_size == nullptr ) return nullptr;
         free_file_array();
-
-        std::vector<vm_filesystem::file> file_table = vm_filesystem::get_file_table();
-
-        if ( out_table_size != nullptr )
+        *out_table_size = UINT64_MAX;
+        try
         {
-            *out_table_size = file_table.size();
+            file_snapshot = vm_filesystem::get_file_table();
+            file_array.reserve( file_snapshot.size() );
+            for ( auto& file : file_snapshot ) file_array.push_back( &file );
+            *out_table_size = file_array.size();
+            return file_array.data();
         }
-
-        for ( int i = 0; i < file_table.size(); i++ )
+        catch ( ... )
         {
-            vm_filesystem::file* _file{ static_cast<vm_filesystem::file*>( malloc( sizeof( vm_filesystem::file ) ) ) };
-            *_file = file_table.at( i );
-            file_array.push_back( _file );
+            free_file_array();
+            return nullptr;
         }
-
-        return file_array.data();
     }
 }

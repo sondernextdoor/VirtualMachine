@@ -1,4 +1,6 @@
-﻿using System.Collections.Generic;
+using System;
+using System.Runtime.InteropServices;
+using System.Collections.Generic;
 using System.Linq;
 using ExtensionMethods;
 using CPU = VirtualMachine.CPU;
@@ -7,6 +9,7 @@ unsafe public class Assembler
 {
 	static private readonly Dictionary<string, long> instructionMap = new();
 	static private readonly Dictionary<string, int> labelTable = new();
+	static private readonly List<IntPtr> literals = new();
 
 	public struct Mnemonic
 	{
@@ -62,10 +65,14 @@ unsafe public class Assembler
 		static public readonly long ENTRY = -0x7E5165;
 		static public readonly long NOREG = -0x7E5166;
 		static public readonly long STALL = -0x7E5167;
+		static public readonly long ALLOC = -0x7E5170;
+		static public readonly long DEALLOC = -0x7E5171;
+		static public readonly long ACCM = -0x7E5172;
 	}
 
 	static protected void InitializeMap()
 	{
+		if ( instructionMap.Count != 0 ) return;
 		instructionMap.Add( "gra", -0x7E5120 );
 		instructionMap.Add( "grb", -0x7E5121 );
 		instructionMap.Add( "grc", -0x7E5122 );
@@ -112,6 +119,9 @@ unsafe public class Assembler
 		instructionMap.Add( "entry", -0x7E5165 );
 		instructionMap.Add( "noreg", -0x7E5166 );
 		instructionMap.Add( "stall", -0x7E5167 );
+		instructionMap.Add( "alloc", Mnemonic.ALLOC );
+		instructionMap.Add( "dealloc", Mnemonic.DEALLOC );
+		instructionMap.Add( "accm", Mnemonic.ACCM );
 		instructionMap.Add( "*", -0x7E5164 );
 	}
 
@@ -273,36 +283,57 @@ unsafe public class Assembler
 		return instructions.ToArray();
 	}
 
+	// Reset native references before releasing literals retained by registers/stack.
+	static public void Reset()
+	{
+		CPU.Reset();
+		foreach ( IntPtr literal in literals ) Marshal.FreeHGlobal( literal );
+		literals.Clear();
+		labelTable.Clear();
+	}
+
 	static public CPU.Registers Assemble( string rawInstructions )
 	{
-		List<long> opcodes = new();
-        	string[] instructions = FormatInstructions( rawInstructions );
-
-		for ( int i = 0; i < instructions.Length; i++ )
+		Reset();
+		try
 		{
-			if ( instructions[i][0].CompareTo( '\"' ) == 0 )
+			List<long> opcodes = new();
+	        	string[] instructions = FormatInstructions( rawInstructions );
+
+			for ( int i = 0; i < instructions.Length; i++ )
 			{
-				opcodes.Add( instructions[i].RemoveIf( '\"' ).ToPointer().ToInt64() );
-				continue;
+				if ( instructions[i][0].CompareTo( '\"' ) == 0 )
+				{
+					literals.Add( IntPtr.Zero );
+					IntPtr literal = Marshal.StringToHGlobalAnsi( instructions[i].RemoveIf( '\"' ) );
+					literals[^1] = literal;
+					opcodes.Add( literal.ToInt64() );
+					continue;
+				}
+
+	            		long opcode = FindOpcode( instructions[i] );
+
+	            		if ( opcode == 0 )
+				{
+					opcodes.Add( long.Parse( instructions[i] ) );
+					continue;
+				}
+
+				opcodes.Add( opcode );
+
+				if ( opcodes.Last() == Mnemonic.NOREG )
+				{
+					opcodes.Add( long.Parse( instructions[i += 1] ) );
+				}
 			}
 
-            		long opcode = FindOpcode( instructions[i] );
-
-            		if ( opcode == 0 )
-			{
-				opcodes.Add( long.Parse( instructions[i] ) );
-				continue;
-			}
-
-			opcodes.Add( opcode );
-
-			if ( opcodes.Last() == Mnemonic.NOREG )
-			{
-				opcodes.Add( long.Parse( instructions[i += 1] ) );
-			}
+			return CPU.Execute( opcodes.ToArray() );
 		}
-
-		return CPU.Execute( opcodes.ToArray() );
+		catch
+		{
+			Reset();
+			throw;
+		}
 	}
 
 	static public void Initialize()

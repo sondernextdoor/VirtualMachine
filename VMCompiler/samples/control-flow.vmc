@@ -1,0 +1,13 @@
+qword total = 0;
+for (qword i = 0; i < 10; i++) {
+    if (i % 2 == 0) continue;
+    total += i * i;
+}
+println(total);
+
+qword count = 0;
+while (count < 3) {
+    print("iteration ");
+    println(count);
+    count++;
+}

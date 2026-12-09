@@ -1,5 +1,5 @@
 #pragma once
-#include "registers.h"
+#include "memory.h"
 
 class virtual_machine
 {
@@ -12,13 +12,18 @@ public:
 		vm_registers registers{};
 		std::vector<int64_t> stack{};
 
-		vm_registers execute( int64_t* instructions, bool b_call = false, int64_t instruction_count = 0 );
+		vm_registers execute( int64_t* instructions, bool b_call = false, int64_t instruction_count = 0, uint64_t word_count = INT64_MAX );
 
 	private:
 
+		uint64_t instruction_words{ INT64_MAX };
+		int64_t& word( int64_t* instructions, int64_t index );
+		int64_t operand( int64_t* instructions );
+		void maybe_acc_mov( int64_t* instructions );
+
 		void push( int64_t* instructions );
 		void pop( int64_t* instructions );
-		template <typename T = int64_t> 
+		template <typename T = int64_t>
 		void mov( int64_t* instructions );
 		void movf( int64_t* instructions );
 		void cmp( int64_t* instructions );
@@ -44,6 +49,9 @@ public:
 		void get_char( int64_t* instructions );
 		void str_out( int64_t* instructions );
 		void num_out( int64_t* instructions, bool hex = false );
+		void alloc( int64_t* instructions );
+		void dealloc( int64_t* instructions );
+		void acc_mov( int64_t* instructions );
 	};
 
 	class storage
@@ -62,5 +70,7 @@ public:
 
 	central_processing_unit _cpu;
 	storage _storage;
+	inline static memory _ram;
+
 	virtual_machine();
 };
